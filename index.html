@@ -4,6 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>漢検2級 CBT練習</title>
+<!-- ブラウザ内だけで完結する文字認識ライブラリ -->
+<script src="https://jsdelivr.net"></script>
 <style>
   * {
     -webkit-user-select: none;
@@ -108,25 +110,29 @@
 
   const TARGET_KANJI = '璧';
 
-  ctx.lineWidth = 12;
+  // 初期背景を白で塗りつぶす（文字認識の精度を上げるため必須）
+  function fillWhiteBackground() {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  fillWhiteBackground();
+
+  ctx.lineWidth = 14;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = '#000';
+  ctx.strokeStyle = '#000000';
 
   let isDrawing = false;
   let lastPos = null;
   let strokes = [];
-  let trace = [];
-  let currentX = [];
-  let currentY = [];
+  let currentStroke = [];
 
   canvas.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     isDrawing = true;
     const pos = getPos(e);
     lastPos = pos;
-    currentX = [Math.round(pos.x)];
-    currentY = [Math.round(pos.y)];
+    currentStroke = [pos];
   });
 
   canvas.addEventListener('pointermove', (e) => {
@@ -140,8 +146,7 @@
     for (const ev of events) {
       const pos = getPos(ev);
       ctx.lineTo(pos.x, pos.y);
-      currentX.push(Math.round(pos.x));
-      currentY.push(Math.round(pos.y));
+      currentStroke.push(pos);
       lastPos = pos;
     }
     ctx.stroke();
@@ -151,9 +156,8 @@
     e.preventDefault();
     if (!isDrawing) return;
     isDrawing = false;
-    if (currentX.length > 0) {
-      strokes.push({ x: currentX, y: currentY });
-      trace.push([currentX, currentY, []]);
+    if (currentStroke.length > 0) {
+      strokes.push(currentStroke);
     }
   });
 
@@ -167,7 +171,6 @@
 
   function undoStroke() {
     strokes.pop();
-    trace.pop();
     redraw();
     resultMark.style.display = 'none';
     statusText.textContent = '';
@@ -175,70 +178,53 @@
 
   function clearCanvas() {
     strokes = [];
-    trace = [];
     redraw();
     resultMark.style.display = 'none';
     statusText.textContent = '';
   }
 
   function redraw() {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    fillWhiteBackground();
     for (const s of strokes) {
-      if (s.x.length === 0) continue;
+      if (s.length === 0) continue;
       ctx.beginPath();
-      ctx.moveTo(s.x[0], s.y[0]);
-      for (let i = 1; i < s.x.length; i++) {
-        ctx.lineTo(s.x[i], s.y[i]);
+      ctx.moveTo(s[0].x, s[0].y);
+      for (let i = 1; i < s.length; i++) {
+        ctx.lineTo(s[i].x, s[i].y);
       }
       ctx.stroke();
     }
   }
 
+  // ブラウザ内完結の文字認識（初回のみ学習データの読み込みに数秒かかります）
   async function checkAnswer() {
-    if (trace.length === 0) return;
-    statusText.textContent = '判定中...';
-
-    // 正しい手書き認識エンドポイントURLに修正
-    const url = 'https://google.com';
-    const payload = {
-      options: 'enable_pre_space',
-      requests: [{
-        writing_guide: {
-          writing_area_width: canvas.width,
-          writing_area_height: canvas.height
-        },
-        ink: trace,
-        language: 'ja'
-      }]
-    };
+    if (strokes.length === 0) return;
+    statusText.textContent = 'AIが文字を解析中...（初回は数秒かかります）';
 
     try {
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+      // 単一文字モード(PSM 10)で日本語の漢字を認識
+      const worker = await Tesseract.createWorker('jpn');
+      await worker.setParameters({
+        tessedit_pageseg_mode: '10',
       });
-      const data = await response.json();
+      const ret = await worker.recognize(canvas);
+      await worker.terminate();
 
-      if (data[0] === 'SUCCESS') {
-        const candidates = data[1][0][1];
-        const topMatch = candidates[0];
+      // 空白や改行を取り除いて認識文字を取得
+      const recognized = ret.data.text.replace(/\s+/g, '');
 
-        if (topMatch === TARGET_KANJI) {
-          resultMark.textContent = '⭕';
-          resultMark.style.color = 'rgba(255, 0, 0, 0.7)';
-          statusText.textContent = `正解！（認識結果：${topMatch}）`;
-        } else {
-          resultMark.textContent = '❌';
-          resultMark.style.color = 'rgba(0, 0, 255, 0.7)';
-          statusText.textContent = `不正解（あなたの字は「${topMatch}」と認識されました）`;
-        }
-        resultMark.style.display = 'block';
+      if (recognized.includes(TARGET_KANJI)) {
+        resultMark.textContent = '⭕';
+        resultMark.style.color = 'rgba(255, 0, 0, 0.7)';
+        statusText.textContent = `正解！（認識結果：${recognized}）`;
       } else {
-        statusText.textContent = '認識できませんでした';
+        resultMark.textContent = '❌';
+        resultMark.style.color = 'rgba(0, 0, 255, 0.7)';
+        statusText.textContent = `不正解（認識結果：「${recognized || '読み取れず'}」）`;
       }
-    } catch (error) {
-      statusText.textContent = '判定エラー（通信環境を確認してください）';
+      resultMark.style.display = 'block';
+    } catch (err) {
+      statusText.textContent = '解析エラー：' + err.message;
     }
   }
 </script>
