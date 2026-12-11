@@ -5,7 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>漢検2級 CBT練習</title>
 <style>
-  /* 画面全体の選択・コピペメニューを完全に禁止 */
   * {
     -webkit-user-select: none;
     user-select: none;
@@ -35,7 +34,6 @@
     font-weight: bold;
     text-decoration: underline;
   }
-  /* 枠を大きく拡大（300×480px：縦長 5:8 の比率） */
   .canvas-container {
     position: relative;
     width: 300px;
@@ -56,12 +54,17 @@
     left: 50%;
     transform: translate(-50%, -50%);
     font-size: 240px;
-    color: rgba(255, 0, 0, 0.7);
     pointer-events: none;
     display: none;
   }
+  .status-text {
+    margin-top: 10px;
+    font-size: 16px;
+    color: #555;
+    height: 24px;
+  }
   .controls {
-    margin-top: 20px;
+    margin-top: 15px;
     display: flex;
     gap: 15px;
   }
@@ -80,15 +83,17 @@
 </head>
 <body>
 
+  <!-- 画数表示を削除 -->
   <div class="question-box" id="question">
-    問題：<span class="highlight">カンペキ</span>な準備をする（16画テスト）
+    問題：<span class="highlight">カンペキ</span>な準備をする
   </div>
 
   <div class="canvas-container">
-    <!-- 内部解像度も2倍の 600x960 に拡大 -->
     <canvas id="drawCanvas" width="600" height="960"></canvas>
-    <div class="result-mark" id="resultMark">⭕</div>
+    <div class="result-mark" id="resultMark"></div>
   </div>
+
+  <div class="status-text" id="statusText"></div>
 
   <div class="controls">
     <button class="secondary" onclick="undoStroke()">1画戻る</button>
@@ -98,8 +103,12 @@
 
 <script>
   const canvas = document.getElementById('drawCanvas');
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { desynchronized: true }); // 低遅延モードを有効化
   const resultMark = document.getElementById('resultMark');
+  const statusText = document.getElementById('statusText');
+
+  // 正解の漢字（ここを問題ごとに変える）
+  const TARGET_KANJI = '璧';
 
   ctx.lineWidth = 12;
   ctx.lineCap = 'round';
@@ -107,25 +116,37 @@
   ctx.strokeStyle = '#000';
 
   let isDrawing = false;
-  let strokes = [];
-  let currentStroke = [];
+  let lastPos = null;
+  let strokes = []; // 全画の履歴（描画用）
+  let trace = [];   // 認識API送信用の座標配列 [ [x配列], [y配列], [] ]
+  let currentX = [];
+  let currentY = [];
 
   canvas.addEventListener('pointerdown', (e) => {
-    e.preventDefault(); // ブラウザのデフォルト動作（選択やスクロール）を阻止
+    e.preventDefault();
     isDrawing = true;
-    currentStroke = [];
     const pos = getPos(e);
-    currentStroke.push(pos);
-    ctx.beginPath();
-    ctx.moveTo(pos.x, pos.y);
+    lastPos = pos;
+    currentX = [Math.round(pos.x)];
+    currentY = [Math.round(pos.y)];
   });
 
   canvas.addEventListener('pointermove', (e) => {
     e.preventDefault();
     if (!isDrawing) return;
-    const pos = getPos(e);
-    currentStroke.push(pos);
-    ctx.lineTo(pos.x, pos.y);
+
+    // Apple Pencilの高頻度イベントをすべて取得して滑らかに描画
+    const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+    ctx.beginPath();
+    ctx.moveTo(lastPos.x, lastPos.y);
+
+    for (const ev of events) {
+      const pos = getPos(ev);
+      ctx.lineTo(pos.x, pos.y);
+      currentX.push(Math.round(pos.x));
+      currentY.push(Math.round(pos.y));
+      lastPos = pos;
+    }
     ctx.stroke();
   });
 
@@ -133,8 +154,9 @@
     e.preventDefault();
     if (!isDrawing) return;
     isDrawing = false;
-    if (currentStroke.length > 0) {
-      strokes.push(currentStroke);
+    if (currentX.length > 0) {
+      strokes.push({ x: currentX, y: currentY });
+      trace.push([currentX, currentY, []]);
     }
   });
 
@@ -148,39 +170,77 @@
 
   function undoStroke() {
     strokes.pop();
+    trace.pop();
     redraw();
     resultMark.style.display = 'none';
+    statusText.textContent = '';
   }
 
   function clearCanvas() {
     strokes = [];
+    trace = [];
     redraw();
     resultMark.style.display = 'none';
+    statusText.textContent = '';
   }
 
   function redraw() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    for (const stroke of strokes) {
-      if (stroke.length === 0) continue;
+    for (const s of strokes) {
+      if (s.x.length === 0) continue;
       ctx.beginPath();
-      ctx.moveTo(stroke[0].x, stroke[0].y);
-      for (let i = 1; i < stroke.length; i++) {
-        ctx.lineTo(stroke[i].x, stroke[i].y);
+      ctx.moveTo(s.x[0], s.y[0]);
+      for (let i = 1; i < s.x.length; i++) {
+        ctx.lineTo(s.x[i], s.y[i]);
       }
       ctx.stroke();
     }
   }
 
-  function checkAnswer() {
-    const targetStrokes = 16; // 「璧」の画数（16画）に変更
-    if (strokes.length === targetStrokes) {
-      resultMark.textContent = '⭕';
-      resultMark.style.color = 'rgba(255, 0, 0, 0.7)';
-      resultMark.style.display = 'block';
-    } else {
-      resultMark.textContent = '❌';
-      resultMark.style.color = 'rgba(0, 0, 255, 0.7)';
-      resultMark.style.display = 'block';
+  // Google手書き認識APIを使った高精度な漢字判定
+  async function checkAnswer() {
+    if (trace.length === 0) return;
+    statusText.textContent = '判定中...';
+
+    const url = 'https://google.com';
+    const payload = {
+      options: 'enable_pre_space',
+      requests: [{
+        writing_guide: {
+          writing_area_width: canvas.width,
+          writing_area_height: canvas.height
+        },
+        ink: trace,
+        language: 'ja'
+      }]
+    };
+
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await response.json();
+
+      if (data[0] === 'SUCCESS') {
+        const candidates = data[1][0][1]; // 認識された漢字の候補リスト（精度順）
+        const topMatch = candidates[0];   // 最も近いと判定された文字
+
+        // 第1候補が正解の漢字と完全一致すれば正解（厳密判定）
+        if (topMatch === TARGET_KANJI) {
+          resultMark.textContent = '⭕';
+          resultMark.style.color = 'rgba(255, 0, 0, 0.7)';
+          statusText.textContent = `正解！（認識結果：${topMatch}）`;
+        } else {
+          resultMark.textContent = '❌';
+          resultMark.style.color = 'rgba(0, 0, 255, 0.7)';
+          statusText.textContent = `不正解（あなたの字は「${topMatch}」と認識されました）`;
+        }
+        resultMark.style.display = 'block';
+      }
+    } catch (error) {
+      statusText.textContent = '判定エラー（通信環境を確認してください）';
     }
   }
 </script>
