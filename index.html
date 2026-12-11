@@ -4,8 +4,6 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>漢検2級 CBT練習</title>
-<!-- ブラウザ内だけで完結する文字認識ライブラリ -->
-<script src="https://jsdelivr.net"></script>
 <style>
   * {
     -webkit-user-select: none;
@@ -102,6 +100,8 @@
     <button class="check" onclick="checkAnswer()">判定する</button>
   </div>
 
+<!-- bodyの最後でTesseract.jsを安全に読み込む -->
+<script src="https://jsdelivr.net"></script>
 <script>
   const canvas = document.getElementById('drawCanvas');
   const ctx = canvas.getContext('2d', { desynchronized: true });
@@ -110,7 +110,6 @@
 
   const TARGET_KANJI = '璧';
 
-  // 初期背景を白で塗りつぶす（文字認識の精度を上げるため必須）
   function fillWhiteBackground() {
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -186,7 +185,7 @@
   function redraw() {
     fillWhiteBackground();
     for (const s of strokes) {
-      if (s.length === 0) continue;
+      if (s.x.length === 0) continue;
       ctx.beginPath();
       ctx.moveTo(s[0].x, s[0].y);
       for (let i = 1; i < s.length; i++) {
@@ -196,13 +195,16 @@
     }
   }
 
-  // ブラウザ内完結の文字認識（初回のみ学習データの読み込みに数秒かかります）
   async function checkAnswer() {
     if (strokes.length === 0) return;
+    if (typeof Tesseract === 'undefined') {
+      statusText.textContent = '認識エンジンを読み込み中です。数秒待ってからもう一度押してください。';
+      return;
+    }
+
     statusText.textContent = 'AIが文字を解析中...（初回は数秒かかります）';
 
     try {
-      // 単一文字モード(PSM 10)で日本語の漢字を認識
       const worker = await Tesseract.createWorker('jpn');
       await worker.setParameters({
         tessedit_pageseg_mode: '10',
@@ -210,7 +212,6 @@
       const ret = await worker.recognize(canvas);
       await worker.terminate();
 
-      // 空白や改行を取り除いて認識文字を取得
       const recognized = ret.data.text.replace(/\s+/g, '');
 
       if (recognized.includes(TARGET_KANJI)) {
