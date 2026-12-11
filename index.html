@@ -1,90 +1,17 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>漢検2級 CBT練習</title>
-<style>
-  * {
-    -webkit-user-select: none;
-    user-select: none;
-    -webkit-touch-callout: none;
-  }
-  body {
-    font-family: sans-serif;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    background-color: #f4f4f9;
-    margin: 0;
-    padding: 20px;
-    overflow: hidden;
-    touch-action: none;
-  }
-  .question-box {
-    font-size: 26px;
-    margin-bottom: 15px;
-    background: #fff;
-    padding: 15px 30px;
-    border-radius: 8px;
-    box-shadow: 0 2px 5px rgba(0,0,0,0.1);
-  }
-  .highlight {
-    color: #d9534f;
-    font-weight: bold;
-    text-decoration: underline;
-  }
-  .canvas-container {
-    position: relative;
-    width: 300px;
-    height: 480px;
-    background: #fff;
-    border: 3px solid #333;
-    box-shadow: 0 4px 10px rgba(0,0,0,0.1);
-  }
-  canvas {
-    width: 100%;
-    height: 100%;
-    display: block;
-    touch-action: none;
-  }
-  .result-mark {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    font-size: 240px;
-    pointer-events: none;
-    display: none;
-  }
-  .status-text {
-    margin-top: 10px;
-    font-size: 16px;
-    color: #555;
-    height: 24px;
-  }
-  .controls {
-    margin-top: 15px;
-    display: flex;
-    gap: 15px;
-  }
-  button {
-    font-size: 20px;
-    padding: 14px 28px;
-    border: none;
-    border-radius: 6px;
-    cursor: pointer;
-    background-color: #007bff;
-    color: white;
-  }
-  button.secondary { background-color: #6c757d; }
-  button.check { background-color: #28a745; }
-</style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>漢検2級 CBT練習</title>
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
-  <div class="question-box" id="question">
-    問題：<span class="highlight">カンペキ</span>な準備をする
+  <div class="header-info" id="progressText">第 1 問</div>
+
+  <div class="question-box" id="questionText">
+    問題を読み込み中...
   </div>
 
   <div class="canvas-container">
@@ -97,137 +24,9 @@
   <div class="controls">
     <button class="secondary" onclick="undoStroke()">1画戻る</button>
     <button class="secondary" onclick="clearCanvas()">全消去</button>
-    <button class="check" onclick="checkAnswer()">判定する</button>
+    <button class="check" id="actionBtn" onclick="checkAnswer()">判定する</button>
   </div>
 
-<!-- bodyの最後でTesseract.jsを安全に読み込む -->
-<script src="https://jsdelivr.net"></script>
-<script>
-  const canvas = document.getElementById('drawCanvas');
-  const ctx = canvas.getContext('2d', { desynchronized: true });
-  const resultMark = document.getElementById('resultMark');
-  const statusText = document.getElementById('statusText');
-
-  const TARGET_KANJI = '璧';
-
-  function fillWhiteBackground() {
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-  }
-  fillWhiteBackground();
-
-  ctx.lineWidth = 14;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.strokeStyle = '#000000';
-
-  let isDrawing = false;
-  let lastPos = null;
-  let strokes = [];
-  let currentStroke = [];
-
-  canvas.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    isDrawing = true;
-    const pos = getPos(e);
-    lastPos = pos;
-    currentStroke = [pos];
-  });
-
-  canvas.addEventListener('pointermove', (e) => {
-    e.preventDefault();
-    if (!isDrawing) return;
-
-    const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
-    ctx.beginPath();
-    ctx.moveTo(lastPos.x, lastPos.y);
-
-    for (const ev of events) {
-      const pos = getPos(ev);
-      ctx.lineTo(pos.x, pos.y);
-      currentStroke.push(pos);
-      lastPos = pos;
-    }
-    ctx.stroke();
-  });
-
-  canvas.addEventListener('pointerup', (e) => {
-    e.preventDefault();
-    if (!isDrawing) return;
-    isDrawing = false;
-    if (currentStroke.length > 0) {
-      strokes.push(currentStroke);
-    }
-  });
-
-  function getPos(e) {
-    const rect = canvas.getBoundingClientRect();
-    return {
-      x: (e.clientX - rect.left) * 2,
-      y: (e.clientY - rect.top) * 2
-    };
-  }
-
-  function undoStroke() {
-    strokes.pop();
-    redraw();
-    resultMark.style.display = 'none';
-    statusText.textContent = '';
-  }
-
-  function clearCanvas() {
-    strokes = [];
-    redraw();
-    resultMark.style.display = 'none';
-    statusText.textContent = '';
-  }
-
-  function redraw() {
-    fillWhiteBackground();
-    for (const s of strokes) {
-      if (s.x.length === 0) continue;
-      ctx.beginPath();
-      ctx.moveTo(s[0].x, s[0].y);
-      for (let i = 1; i < s.length; i++) {
-        ctx.lineTo(s[i].x, s[i].y);
-      }
-      ctx.stroke();
-    }
-  }
-
-  async function checkAnswer() {
-    if (strokes.length === 0) return;
-    if (typeof Tesseract === 'undefined') {
-      statusText.textContent = '認識エンジンを読み込み中です。数秒待ってからもう一度押してください。';
-      return;
-    }
-
-    statusText.textContent = 'AIが文字を解析中...（初回は数秒かかります）';
-
-    try {
-      const worker = await Tesseract.createWorker('jpn');
-      await worker.setParameters({
-        tessedit_pageseg_mode: '10',
-      });
-      const ret = await worker.recognize(canvas);
-      await worker.terminate();
-
-      const recognized = ret.data.text.replace(/\s+/g, '');
-
-      if (recognized.includes(TARGET_KANJI)) {
-        resultMark.textContent = '⭕';
-        resultMark.style.color = 'rgba(255, 0, 0, 0.7)';
-        statusText.textContent = `正解！（認識結果：${recognized}）`;
-      } else {
-        resultMark.textContent = '❌';
-        resultMark.style.color = 'rgba(0, 0, 255, 0.7)';
-        statusText.textContent = `不正解（認識結果：「${recognized || '読み取れず'}」）`;
-      }
-      resultMark.style.display = 'block';
-    } catch (err) {
-      statusText.textContent = '解析エラー：' + err.message;
-    }
-  }
-</script>
+  <script src="app.js"></script>
 </body>
 </html>
