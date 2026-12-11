@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>漢検2級 CBT練習</title>
 <style>
+  /* 画面全体の選択・コピペメニューを完全に禁止 */
+  * {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
   body {
     font-family: sans-serif;
     display: flex;
@@ -13,12 +19,11 @@
     background-color: #f4f4f9;
     margin: 0;
     padding: 20px;
-    /* iPadでの画面バウンス・スクロール防止 */
     overflow: hidden;
     touch-action: none;
   }
   .question-box {
-    font-size: 24px;
+    font-size: 26px;
     margin-bottom: 15px;
     background: #fff;
     padding: 15px 30px;
@@ -30,11 +35,11 @@
     font-weight: bold;
     text-decoration: underline;
   }
-  /* 縦長 5:8 の解答マス */
+  /* 枠を大きく拡大（300×480px：縦長 5:8 の比率） */
   .canvas-container {
     position: relative;
-    width: 220px;  /* 横5 */
-    height: 352px; /* 縦8 (5:8の比率) */
+    width: 300px;
+    height: 480px;
     background: #fff;
     border: 3px solid #333;
     box-shadow: 0 4px 10px rgba(0,0,0,0.1);
@@ -43,16 +48,14 @@
     width: 100%;
     height: 100%;
     display: block;
-    /* Apple Pencil描画時のブラウザ標準ジェスチャー無効化 */
     touch-action: none;
   }
-  /* 正解の丸（⭕）オーバーレイ */
   .result-mark {
     position: absolute;
     top: 50%;
     left: 50%;
     transform: translate(-50%, -50%);
-    font-size: 180px;
+    font-size: 240px;
     color: rgba(255, 0, 0, 0.7);
     pointer-events: none;
     display: none;
@@ -63,8 +66,8 @@
     gap: 15px;
   }
   button {
-    font-size: 18px;
-    padding: 12px 24px;
+    font-size: 20px;
+    padding: 14px 28px;
     border: none;
     border-radius: 6px;
     cursor: pointer;
@@ -78,11 +81,12 @@
 <body>
 
   <div class="question-box" id="question">
-    問題：<span class="highlight">カンペキ</span>な準備をする（10画）
+    問題：<span class="highlight">カンペキ</span>な準備をする（16画テスト）
   </div>
 
   <div class="canvas-container">
-    <canvas id="drawCanvas" width="440" height="704"></canvas>
+    <!-- 内部解像度も2倍の 600x960 に拡大 -->
+    <canvas id="drawCanvas" width="600" height="960"></canvas>
     <div class="result-mark" id="resultMark">⭕</div>
   </div>
 
@@ -97,21 +101,17 @@
   const ctx = canvas.getContext('2d');
   const resultMark = document.getElementById('resultMark');
 
-  // 線のスタイル（高解像度Retinaディスプレイ対応のため2倍サイズで描画）
-  ctx.lineWidth = 10;
+  ctx.lineWidth = 12;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.strokeStyle = '#000';
 
   let isDrawing = false;
-  let strokes = []; // 全画の履歴を保存
-  let currentStroke = []; // 現在書いている1画の座標
+  let strokes = [];
+  let currentStroke = [];
 
-  // PointerEventを使うことでApple Pencil・指・マウスすべてに統一対応
   canvas.addEventListener('pointerdown', (e) => {
-    // Apple Pencilのみに反応させたい場合は下のコメントアウトを外す
-    // if (e.pointerType !== 'pen') return;
-
+    e.preventDefault(); // ブラウザのデフォルト動作（選択やスクロール）を阻止
     isDrawing = true;
     currentStroke = [];
     const pos = getPos(e);
@@ -121,6 +121,7 @@
   });
 
   canvas.addEventListener('pointermove', (e) => {
+    e.preventDefault();
     if (!isDrawing) return;
     const pos = getPos(e);
     currentStroke.push(pos);
@@ -128,7 +129,8 @@
     ctx.stroke();
   });
 
-  canvas.addEventListener('pointerup', () => {
+  canvas.addEventListener('pointerup', (e) => {
+    e.preventDefault();
     if (!isDrawing) return;
     isDrawing = false;
     if (currentStroke.length > 0) {
@@ -136,7 +138,6 @@
     }
   });
 
-  // キャンバス内の正確な座標を取得（2倍解像度補正）
   function getPos(e) {
     const rect = canvas.getBoundingClientRect();
     return {
@@ -145,21 +146,18 @@
     };
   }
 
-  // 1画戻る
   function undoStroke() {
     strokes.pop();
     redraw();
     resultMark.style.display = 'none';
   }
 
-  // 全消去
   function clearCanvas() {
     strokes = [];
     redraw();
     resultMark.style.display = 'none';
   }
 
-  // 再描画
   function redraw() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     for (const stroke of strokes) {
@@ -173,9 +171,8 @@
     }
   }
 
-  // 判定ロジック（テスト用：正解の「璧」は16画だが例として10画で設定中）
   function checkAnswer() {
-    const targetStrokes = 10; // ここを問題ごとの正解画数・座標データにする
+    const targetStrokes = 16; // 「璧」の画数（16画）に変更
     if (strokes.length === targetStrokes) {
       resultMark.textContent = '⭕';
       resultMark.style.color = 'rgba(255, 0, 0, 0.7)';
