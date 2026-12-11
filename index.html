@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>漢検2級 CBT練習</title>
+<style>
+  body {
+    font-family: sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    background-color: #f4f4f9;
+    margin: 0;
+    padding: 20px;
+    /* iPadでの画面バウンス・スクロール防止 */
+    overflow: hidden;
+    touch-action: none;
+  }
+  .question-box {
+    font-size: 24px;
+    margin-bottom: 15px;
+    background: #fff;
+    padding: 15px 30px;
+    border-radius: 8px;
+    box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+  }
+  .highlight {
+    color: #d9534f;
+    font-weight: bold;
+    text-decoration: underline;
+  }
+  /* 縦長 5:8 の解答マス */
+  .canvas-container {
+    position: relative;
+    width: 220px;  /* 横5 */
+    height: 352px; /* 縦8 (5:8の比率) */
+    background: #fff;
+    border: 3px solid #333;
+    box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+  }
+  canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    /* Apple Pencil描画時のブラウザ標準ジェスチャー無効化 */
+    touch-action: none;
+  }
+  /* 正解の丸（⭕）オーバーレイ */
+  .result-mark {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 180px;
+    color: rgba(255, 0, 0, 0.7);
+    pointer-events: none;
+    display: none;
+  }
+  .controls {
+    margin-top: 20px;
+    display: flex;
+    gap: 15px;
+  }
+  button {
+    font-size: 18px;
+    padding: 12px 24px;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    background-color: #007bff;
+    color: white;
+  }
+  button.secondary { background-color: #6c757d; }
+  button.check { background-color: #28a745; }
+</style>
+</head>
+<body>
+
+  <div class="question-box" id="question">
+    問題：<span class="highlight">カンペキ</span>な準備をする（10画）
+  </div>
+
+  <div class="canvas-container">
+    <canvas id="drawCanvas" width="440" height="704"></canvas>
+    <div class="result-mark" id="resultMark">⭕</div>
+  </div>
+
+  <div class="controls">
+    <button class="secondary" onclick="undoStroke()">1画戻る</button>
+    <button class="secondary" onclick="clearCanvas()">全消去</button>
+    <button class="check" onclick="checkAnswer()">判定する</button>
+  </div>
+
+<script>
+  const canvas = document.getElementById('drawCanvas');
+  const ctx = canvas.getContext('2d');
+  const resultMark = document.getElementById('resultMark');
+
+  // 線のスタイル（高解像度Retinaディスプレイ対応のため2倍サイズで描画）
+  ctx.lineWidth = 10;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#000';
+
+  let isDrawing = false;
+  let strokes = []; // 全画の履歴を保存
+  let currentStroke = []; // 現在書いている1画の座標
+
+  // PointerEventを使うことでApple Pencil・指・マウスすべてに統一対応
+  canvas.addEventListener('pointerdown', (e) => {
+    // Apple Pencilのみに反応させたい場合は下のコメントアウトを外す
+    // if (e.pointerType !== 'pen') return;
+
+    isDrawing = true;
+    currentStroke = [];
+    const pos = getPos(e);
+    currentStroke.push(pos);
+    ctx.beginPath();
+    ctx.moveTo(pos.x, pos.y);
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (!isDrawing) return;
+    const pos = getPos(e);
+    currentStroke.push(pos);
+    ctx.lineTo(pos.x, pos.y);
+    ctx.stroke();
+  });
+
+  canvas.addEventListener('pointerup', () => {
+    if (!isDrawing) return;
+    isDrawing = false;
+    if (currentStroke.length > 0) {
+      strokes.push(currentStroke);
+    }
+  });
+
+  // キャンバス内の正確な座標を取得（2倍解像度補正）
+  function getPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: (e.clientX - rect.left) * 2,
+      y: (e.clientY - rect.top) * 2
+    };
+  }
+
+  // 1画戻る
+  function undoStroke() {
+    strokes.pop();
+    redraw();
+    resultMark.style.display = 'none';
+  }
+
+  // 全消去
+  function clearCanvas() {
+    strokes = [];
+    redraw();
+    resultMark.style.display = 'none';
+  }
+
+  // 再描画
+  function redraw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    for (const stroke of strokes) {
+      if (stroke.length === 0) continue;
+      ctx.beginPath();
+      ctx.moveTo(stroke[0].x, stroke[0].y);
+      for (let i = 1; i < stroke.length; i++) {
+        ctx.lineTo(stroke[i].x, stroke[i].y);
+      }
+      ctx.stroke();
+    }
+  }
+
+  // 判定ロジック（テスト用：正解の「璧」は16画だが例として10画で設定中）
+  function checkAnswer() {
+    const targetStrokes = 10; // ここを問題ごとの正解画数・座標データにする
+    if (strokes.length === targetStrokes) {
+      resultMark.textContent = '⭕';
+      resultMark.style.color = 'rgba(255, 0, 0, 0.7)';
+      resultMark.style.display = 'block';
+    } else {
+      resultMark.textContent = '❌';
+      resultMark.style.color = 'rgba(0, 0, 255, 0.7)';
+      resultMark.style.display = 'block';
+    }
+  }
+</script>
+</body>
+</html>
