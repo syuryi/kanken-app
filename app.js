@@ -8,20 +8,17 @@ const actionBtn = document.getElementById('actionBtn');
 
 let questions = [];
 let currentIndex = 0;
-let isAnswered = false;
 
 let isDrawing = false;
 let lastPos = null;
 let strokes = [];
 let currentStroke = [];
 
-// 初期設定
 ctx.lineWidth = 14;
 ctx.lineCap = 'round';
 ctx.lineJoin = 'round';
 ctx.strokeStyle = '#000000';
 
-// questions.json を読み込む
 async function loadQuestions() {
   try {
     const res = await fetch('questions.json');
@@ -32,14 +29,12 @@ async function loadQuestions() {
   }
 }
 
-// 現在の問題を画面に表示
 function showQuestion() {
   const q = questions[currentIndex];
   progressText.textContent = `第 ${currentIndex + 1} 問 / 全 ${questions.length} 問`;
   questionText.innerHTML = `${q.before}<span class="highlight">${q.targetKana}</span>${q.after}`;
   
   clearCanvas();
-  isAnswered = false;
   actionBtn.textContent = '判定する';
   actionBtn.className = 'check';
   actionBtn.onclick = checkAnswer;
@@ -50,7 +45,6 @@ function fillWhiteBackground() {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 }
 
-// Apple Pencil 描画処理
 canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   isDrawing = true;
@@ -110,7 +104,7 @@ function clearCanvas() {
 function redraw() {
   fillWhiteBackground();
   for (const s of strokes) {
-    if (s.x.length === 0) continue;
+    if (s.length === 0) continue;
     ctx.beginPath();
     ctx.moveTo(s[0].x, s[0].y);
     for (let i = 1; i < s.length; i++) {
@@ -120,37 +114,85 @@ function redraw() {
   }
 }
 
-// 判定処理
+// 【新機能】書いた文字のバウンディングボックス（上下左右の端）を取得して正規化する
+function getNormalizedCanvas(sourceCanvas) {
+  const w = sourceCanvas.width;
+  const h = sourceCanvas.height;
+  const sCtx = sourceCanvas.getContext('2d');
+  const imgData = sCtx.getImageData(0, 0, w, h).data;
+
+  let minX = w, minY = h, maxX = 0, maxY = 0;
+  let hasInk = false;
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = (y * w + x) * 4;
+      if (imgData[idx] < 128) { // 黒い線があるピクセル
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+        hasInk = true;
+      }
+    }
+  }
+
+  // 200x200の正方形に文字をピッタリ引き伸ばして配置する
+  const normSize = 200;
+  const normCanvas = document.createElement('canvas');
+  normCanvas.width = normSize;
+  normCanvas.height = normSize;
+  const nCtx = normCanvas.getContext('2d');
+
+  nCtx.fillStyle = '#ffffff';
+  nCtx.fillRect(0, 0, normSize, normSize);
+
+  if (hasInk) {
+    const boxW = Math.max(1, maxX - minX);
+    const boxH = Math.max(1, maxY - minY);
+    const pad = 16; // 余白
+    const targetSize = normSize - pad * 2;
+    nCtx.drawImage(sourceCanvas, minX, minY, boxW, boxH, pad, pad, targetSize, targetSize);
+  }
+  return normCanvas;
+}
+
+// 位置・サイズ自動補正つきの判定処理
 function checkAnswer() {
   if (strokes.length === 0) return;
 
   const targetKanji = questions[currentIndex].answer;
 
-  const refCanvas = document.createElement('canvas');
-  refCanvas.width = canvas.width;
-  refCanvas.height = canvas.height;
-  const refCtx = refCanvas.getContext('2d');
+  // 1. お手本用のキャンバスを作成
+  const refRawCanvas = document.createElement('canvas');
+  refRawCanvas.width = canvas.width;
+  refRawCanvas.height = canvas.height;
+  const refRawCtx = refRawCanvas.getContext('2d');
 
-  refCtx.fillStyle = '#ffffff';
-  refCtx.fillRect(0, 0, refCanvas.width, refCanvas.height);
-  refCtx.fillStyle = '#000000';
-  refCtx.font = 'bold 420px "Hiragino Mincho ProN", "Yu Mincho", serif';
-  refCtx.textAlign = 'center';
-  refCtx.textBaseline = 'middle';
-  refCtx.fillText(targetKanji, refCanvas.width / 2, refCanvas.height / 2);
+  refRawCtx.fillStyle = '#ffffff';
+  refRawCtx.fillRect(0, 0, refRawCanvas.width, refRawCanvas.height);
+  refRawCtx.fillStyle = '#000000';
+  refRawCtx.font = 'bold 420px "Hiragino Mincho ProN", "Yu Mincho", serif';
+  refRawCtx.textAlign = 'center';
+  refRawCtx.textBaseline = 'middle';
+  refRawCtx.fillText(targetKanji, refRawCanvas.width / 2, refRawCanvas.height / 2);
 
-  const userImg = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-  const refImg = refCtx.getImageData(0, 0, refCanvas.width, refCanvas.height).data;
+  // 2. ユーザーの字とお手本の字を、両方とも「200x200の中央揃え」に自動補正
+  const normUser = getNormalizedCanvas(canvas);
+  const normRef = getNormalizedCanvas(refRawCanvas);
+
+  const userImg = normUser.getContext('2d').getImageData(0, 0, 200, 200).data;
+  const refImg = normRef.getContext('2d').getImageData(0, 0, 200, 200).data;
 
   let userBlack = 0;
   let refBlack = 0;
   let overlap = 0;
 
-  const step = 10;
-  for (let y = 0; y < canvas.height; y += step) {
-    for (let x = 0; x < canvas.width; x += step) {
-      const uHasInk = hasBlackPixel(userImg, canvas.width, x, y, step);
-      const rHasInk = hasBlackPixel(refImg, refCanvas.width, x, y, step);
+  const step = 8;
+  for (let y = 0; y < 200; y += step) {
+    for (let x = 0; x < 200; x += step) {
+      const uHasInk = hasBlackPixel(userImg, 200, x, y, step);
+      const rHasInk = hasBlackPixel(refImg, 200, x, y, step);
       if (uHasInk) userBlack++;
       if (rHasInk) refBlack++;
       if (uHasInk && rHasInk) overlap++;
@@ -161,12 +203,12 @@ function checkAnswer() {
   const recall = refBlack > 0 ? overlap / refBlack : 0;
   const score = (precision + recall) > 0 ? (2 * precision * recall) / (precision + recall) : 0;
 
-  if (score >= 0.42) {
+  // 正規化したため判定基準を少し引き上げ（0.48以上）
+  if (score >= 0.48) {
     resultMark.textContent = '⭕';
     resultMark.style.color = 'rgba(255, 0, 0, 0.7)';
     statusText.textContent = `正解！（一致度：${Math.round(score * 100)}%）`;
     
-    // 正解したらボタンを「次の問題へ」に切り替える
     actionBtn.textContent = '次の問題へ ▶';
     actionBtn.className = 'next';
     actionBtn.onclick = nextQuestion;
@@ -197,5 +239,4 @@ function hasBlackPixel(data, width, startX, startY, size) {
   return false;
 }
 
-// アプリ起動時に問題を読み込む
 loadQuestions();
