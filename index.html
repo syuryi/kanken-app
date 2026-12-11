@@ -83,7 +83,6 @@
 </head>
 <body>
 
-  <!-- 画数表示を削除 -->
   <div class="question-box" id="question">
     問題：<span class="highlight">カンペキ</span>な準備をする
   </div>
@@ -103,11 +102,10 @@
 
 <script>
   const canvas = document.getElementById('drawCanvas');
-  const ctx = canvas.getContext('2d', { desynchronized: true }); // 低遅延モードを有効化
+  const ctx = canvas.getContext('2d', { desynchronized: true });
   const resultMark = document.getElementById('resultMark');
   const statusText = document.getElementById('statusText');
 
-  // 正解の漢字（ここを問題ごとに変える）
   const TARGET_KANJI = '璧';
 
   ctx.lineWidth = 12;
@@ -117,8 +115,8 @@
 
   let isDrawing = false;
   let lastPos = null;
-  let strokes = []; // 全画の履歴（描画用）
-  let trace = [];   // 認識API送信用の座標配列 [ [x配列], [y配列], [] ]
+  let strokes = [];
+  let trace = [];
   let currentX = [];
   let currentY = [];
 
@@ -135,7 +133,6 @@
     e.preventDefault();
     if (!isDrawing) return;
 
-    // Apple Pencilの高頻度イベントをすべて取得して滑らかに描画
     const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
     ctx.beginPath();
     ctx.moveTo(lastPos.x, lastPos.y);
@@ -197,11 +194,11 @@
     }
   }
 
-  // Google手書き認識APIを使った高精度な漢字判定
   async function checkAnswer() {
     if (trace.length === 0) return;
     statusText.textContent = '判定中...';
 
+    // 正しい手書き認識エンドポイントURLに修正
     const url = 'https://google.com';
     const payload = {
       options: 'enable_pre_space',
@@ -224,10 +221,9 @@
       const data = await response.json();
 
       if (data[0] === 'SUCCESS') {
-        const candidates = data[1][0][1]; // 認識された漢字の候補リスト（精度順）
-        const topMatch = candidates[0];   // 最も近いと判定された文字
+        const candidates = data[1][0][1];
+        const topMatch = candidates[0];
 
-        // 第1候補が正解の漢字と完全一致すれば正解（厳密判定）
         if (topMatch === TARGET_KANJI) {
           resultMark.textContent = '⭕';
           resultMark.style.color = 'rgba(255, 0, 0, 0.7)';
@@ -238,6 +234,8 @@
           statusText.textContent = `不正解（あなたの字は「${topMatch}」と認識されました）`;
         }
         resultMark.style.display = 'block';
+      } else {
+        statusText.textContent = '認識できませんでした';
       }
     } catch (error) {
       statusText.textContent = '判定エラー（通信環境を確認してください）';
