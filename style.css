@@ -1,0 +1,93 @@
+* {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Hiragino Kaku Gothic ProN", sans-serif;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background-color: #f4f4f9;
+  margin: 0;
+  padding: 20px;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.header-info {
+  font-size: 18px;
+  color: #666;
+  margin-bottom: 8px;
+  font-weight: bold;
+}
+
+.question-box {
+  font-size: 26px;
+  margin-bottom: 15px;
+  background: #fff;
+  padding: 15px 30px;
+  border-radius: 8px;
+  box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+}
+
+.highlight {
+  color: #d9534f;
+  font-weight: bold;
+  text-decoration: underline;
+}
+
+/* 縦長 5:8 の解答マス */
+.canvas-container {
+  position: relative;
+  width: 300px;
+  height: 480px;
+  background: #fff;
+  border: 3px solid #333;
+  box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+}
+
+canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+
+.result-mark {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 240px;
+  pointer-events: none;
+  display: none;
+}
+
+.status-text {
+  margin-top: 10px;
+  font-size: 16px;
+  color: #555;
+  height: 24px;
+}
+
+.controls {
+  margin-top: 15px;
+  display: flex;
+  gap: 15px;
+}
+
+button {
+  font-size: 20px;
+  padding: 14px 28px;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  background-color: #007bff;
+  color: white;
+}
+
+button.secondary { background-color: #6c757d; }
+button.check { background-color: #28a745; }
+button.next { background-color: #ff9800; }
